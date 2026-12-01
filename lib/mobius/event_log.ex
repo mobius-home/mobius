@@ -3,12 +3,7 @@ defmodule Mobius.EventLog do
   API for working with the event log
   """
 
-  alias Mobius.{Event, EventsServer}
-
-  require Logger
-
-  @event_log_binary_format_version 1
-  @default_compression_level 9
+  alias Mobius.{Event, EventsServer, JSONExport}
 
   @typedoc """
   Options to query the event log
@@ -33,33 +28,40 @@ defmodule Mobius.EventLog do
     EventsServer.list(instance, opts)
   end
 
-  @typedoc """
-  Options for serializing the event log
-
-  * `:compression_level` - the zlib level (`0..9`) used to compress the payload,
-    defaults to `9`. `0` disables compression.
-  """
-  @type serialize_opt() :: {:compression_level, 0..9}
-
   @doc """
-  Return the event log in the Mobius binary format
+  Return the event log as a JSON document
+
+  This is the way to get the event log off the device, for example to send
+  it to a server. It takes the same options as `list/1`.
+
+  The document is an object with a format `"version"`, currently `1`, and
+  the list of `"events"`, oldest first:
+
+  ```json
+  {
+    "version": 1,
+    "events": [
+      {
+        "name": "network.connected",
+        "group": "default",
+        "timestamp": 1764576000,
+        "session": "2a9b1f6e-7d0c-4c4e-9d5a-0f1e2d3c4b5a",
+        "measurements": {"duration": 120},
+        "tags": {"interface": "wlan0"}
+      }
+    ]
+  }
+  ```
+
+  Atoms are written as strings. Measurement and tag values that JSON cannot
+  represent, such as tuples or pids, are written as their `inspect/1` text.
   """
-  @spec to_binary([opt() | serialize_opt()]) :: binary()
-  def to_binary(opts \\ []) do
+  @spec to_json([opt()]) :: binary()
+  def to_json(opts \\ []) do
     opts
     |> list()
-    |> events_to_binary(opts)
-  end
-
-  @doc """
-  Turn a list of Events into a binary
-  """
-  @spec events_to_binary([Event.t()], [serialize_opt()]) :: binary()
-  def events_to_binary(events, opts \\ []) do
-    compression_level = opts[:compression_level] || @default_compression_level
-    bin = :erlang.term_to_binary(events, [{:compressed, compression_level}])
-
-    <<@event_log_binary_format_version, bin::binary>>
+    |> JSONExport.events()
+    |> IO.iodata_to_binary()
   end
 
   @doc """
@@ -86,40 +88,4 @@ defmodule Mobius.EventLog do
     instance = opts[:instance] || :mobius
     EventsServer.clear(instance)
   end
-
-  @doc """
-  Parse the Mobius binary formatted event log
-  """
-  @spec parse(binary()) :: {:ok, [Event.t()]} | {:error, atom()}
-  def parse(<<0x01, event_log_bin::binary>>) do
-    case :erlang.binary_to_term(event_log_bin) do
-      events when is_list(events) ->
-        {:ok, drop_invalid_events(events)}
-
-      _other ->
-        {:error, :corrupt_event_log}
-    end
-  rescue
-    ArgumentError -> {:error, :corrupt_event_log}
-  end
-
-  def parse(_binary) do
-    {:error, :invalid_binary_format}
-  end
-
-  # Entries recorded under a different `Event` struct shape (or damaged on
-  # disk) decode to terms that no longer match the current struct, so drop
-  # them rather than letting them crash callers downstream.
-  defp drop_invalid_events(events) do
-    {valid, invalid} = Enum.split_with(events, &valid_event?/1)
-
-    if invalid != [] do
-      Logger.warning("[Mobius] Dropping #{length(invalid)} invalid persisted event log entries")
-    end
-
-    valid
-  end
-
-  defp valid_event?(%Event{} = event), do: Map.keys(event) == Map.keys(%Event{})
-  defp valid_event?(_other), do: false
 end

@@ -137,7 +137,7 @@ different formats.
 1. CSV
 2. Series
 3. Line plot
-4. Mobius Binary Format
+4. JSON
 
 ```elixir
 # export as CSV string
@@ -146,14 +146,14 @@ Mobius.Exports.csv("vm.memory.total", :last_value, %{})
 # export as series list
 Mobius.Exports.series("vm.memory.total", :last_value, %{})
 
-# export as mobius binary format
-Mobius.Exports.mbf()
+# export all metrics as a JSON document
+Mobius.Exports.json()
 ```
 
-The Mobius Binary Format (MBF) is a binary string that has encoded and
-compressed all the historical metrics that mobius current has. This is
-most useful for preparing metrics to send off to another system. To parse
-the binary format you can use `Mobius.Exports.parse_mbf/1`.
+The JSON export contains all the historical metrics that Mobius currently
+has. This is most useful for preparing metrics to send off to another
+system, which can read it with any JSON parser. The event log has a matching
+`Mobius.EventLog.to_json/1`.
 
 For each of these you can see the `Mobius.Exports` module for more details.
 

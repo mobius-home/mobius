@@ -23,47 +23,44 @@ defmodule Mobius.EventLogTest do
   end
 
   @tag :tmp_dir
-  test "to_binary round-trips through parse/1", %{tmp_dir: tmp_dir} do
+  test "to_json exports the event log as a JSON document", %{tmp_dir: tmp_dir} do
     events = [
-      Event.new("test", "a.b.c", 123_123, %{a: 1}, %{}),
-      Event.new("test", "d.e.f", 123_124, %{a: 1}, %{})
+      Event.new("test", "a.b.c", %{duration: 1.5}, %{iface: :wlan0},
+        timestamp: 1,
+        group: :network
+      ),
+      Event.new("test", "d.e.f", %{count: 2}, %{peer: {10, 0, 0, 1}}, timestamp: 2)
     ]
 
-    load_event_log(:to_binary_works, tmp_dir, events)
+    load_event_log(:to_json_works, tmp_dir, events)
 
-    bin = EventLog.to_binary(instance: :to_binary_works)
+    assert %{"version" => 1, "events" => [first, second]} =
+             JSON.decode!(EventLog.to_json(instance: :to_json_works))
 
-    assert <<0x01, _payload::binary>> = bin
-    assert {:ok, ^events} = EventLog.parse(bin)
+    assert first == %{
+             "name" => "a.b.c",
+             "group" => "network",
+             "timestamp" => 1,
+             "session" => "test",
+             "measurements" => %{"duration" => 1.5},
+             "tags" => %{"iface" => "wlan0"}
+           }
+
+    assert second["tags"] == %{"peer" => "{10, 0, 0, 1}"}
+    assert second["group"] == "default"
   end
 
-  test "parses version 1" do
+  @tag :tmp_dir
+  test "to_json honors the list options", %{tmp_dir: tmp_dir} do
     events = [
-      Event.new("test", "a.b.c", 123_123, %{a: 1}, %{}),
-      Event.new("test", "d.e.f", 123_124, %{a: 1}, %{})
+      Event.new("test", "a.b.c", %{a: 1}, %{}, timestamp: 1),
+      Event.new("test", "d.e.f", %{a: 1}, %{}, timestamp: 50)
     ]
 
-    bin = <<0x01, :erlang.term_to_binary(events)::binary>>
+    load_event_log(:to_json_filters, tmp_dir, events)
 
-    {:ok, event_log} = EventLog.parse(bin)
-
-    assert event_log == events
-  end
-
-  test "parse/1 returns an error tuple for a corrupt v1 payload" do
-    assert {:error, _reason} = EventLog.parse(<<0x01, 255, 254, 253, 252>>)
-  end
-
-  test "parse/1 rejects a v1 payload that is not a list of events" do
-    assert {:error, _reason} = EventLog.parse(<<0x01, :erlang.term_to_binary(:boom)::binary>>)
-  end
-
-  @tag capture_log: true
-  test "parse/1 drops entries that are not the current Event struct" do
-    event = Event.new("test", "a.b.c", %{a: 1}, %{}, timestamp: 1)
-    bin = <<0x01, :erlang.term_to_binary([event, %{not: :an_event}, :junk])::binary>>
-
-    assert {:ok, [^event]} = EventLog.parse(bin)
+    assert %{"events" => [%{"name" => "d.e.f"}]} =
+             JSON.decode!(EventLog.to_json(instance: :to_json_filters, from: 10))
   end
 
   @tag :tmp_dir
@@ -109,17 +106,6 @@ defmodule Mobius.EventLogTest do
     File.mkdir_p!(Path.join(persistence_path, "event_log"))
 
     assert {:error, _reason} = EventLog.save(instance: instance)
-  end
-
-  test "parse/1 accepts uncompressed v1 payloads (backwards compat)" do
-    events = [
-      Event.new("test", "a.b.c", 123_123, %{a: 1}, %{}),
-      Event.new("test", "d.e.f", 123_124, %{a: 1}, %{})
-    ]
-
-    bin = <<0x01, :erlang.term_to_binary(events)::binary>>
-
-    assert {:ok, ^events} = EventLog.parse(bin)
   end
 
   defp load_event_log(log_name, dir, events) do

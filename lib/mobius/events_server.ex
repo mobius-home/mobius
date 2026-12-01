@@ -83,7 +83,7 @@ defmodule Mobius.EventsServer do
     path = make_file_path(persistence_dir)
 
     with {:ok, binary} <- File.read(path),
-         {:ok, event_log_list} <- EventLog.parse(binary) do
+         {:ok, event_log_list} <- EventLog.Persistence.decode(binary) do
       buffer = CircularBuffer.new(log_size)
 
       Enum.reduce(event_log_list, buffer, fn event, buff ->
@@ -192,7 +192,7 @@ defmodule Mobius.EventsServer do
 
   defp persist(state) do
     events = make_list(state.buffer, [])
-    bin = EventLog.events_to_binary(events, compression_level: state.compression_level)
+    bin = EventLog.Persistence.encode(events, compression_level: state.compression_level)
 
     do_save(bin, state)
   end

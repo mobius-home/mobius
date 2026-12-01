@@ -2,43 +2,65 @@ defmodule Mobius.ExportsTest do
   use ExUnit.Case, async: true
 
   alias Mobius.Exports
-  alias Mobius.Exports.MobiusBinaryFormat
 
   @tag :tmp_dir
-  test "export and parse Mobius Binary Format to binary", %{tmp_dir: tmp_dir} do
+  test "export all metrics as JSON", %{tmp_dir: tmp_dir} do
     metrics = [
-      Telemetry.Metrics.last_value("make.mbf.value"),
-      Telemetry.Metrics.last_value("make.another.value")
+      Telemetry.Metrics.last_value("make.json.value", tags: [:kind]),
+      Telemetry.Metrics.last_value("make.another.value"),
+      Telemetry.Metrics.summary("make.summary.value")
     ]
 
     args =
       tmp_dir
       |> make_args()
-      |> Keyword.merge(metrics: metrics, mobius_instance: :export_mbf)
+      |> Keyword.merge(metrics: metrics, mobius_instance: :export_json)
 
     {:ok, _} = start_supervised({Mobius, args})
-    execute_telemetry([:make, :mbf], %{value: 100})
-    execute_telemetry([:make, :another], %{value: 100})
+    :telemetry.execute([:make, :json], %{value: 100}, %{kind: :wired})
+    :telemetry.execute([:make, :another], %{value: 1.5}, %{})
+    :telemetry.execute([:make, :summary], %{value: 10}, %{})
 
-    # make sure there's time for the scrapper
-    Process.sleep(1_000)
+    # make sure there's time for the scraper
+    Process.sleep(2_200)
 
-    mbf = Exports.mbf(mobius_instance: :export_mbf)
+    json = Exports.json(mobius_instance: :export_json)
 
-    assert {:ok, metrics} = Exports.parse_mbf(mbf)
+    assert %{"version" => 1, "metrics" => [_ | _] = exported} = JSON.decode!(json)
 
-    assert is_list(metrics)
-    assert Enum.all?(metrics, fn m -> m.name in ["make.mbf.value", "make.another.value"] end)
+    assert Enum.all?(exported, &is_integer(&1["timestamp"]))
+
+    assert %{"type" => "last_value", "value" => 100, "tags" => %{"kind" => "wired"}} =
+             Enum.find(exported, &(&1["name"] == "make.json.value"))
+
+    # float values survive, which the format this replaced could not parse
+    assert %{"value" => 1.5, "tags" => %{}} =
+             Enum.find(exported, &(&1["name"] == "make.another.value"))
+
+    refute Enum.any?(exported, &(&1["type"] == "summary"))
+
+    # a window that ends before any scrape exports nothing
+    assert %{"metrics" => []} =
+             JSON.decode!(Exports.json(mobius_instance: :export_json, from: 0, to: 1))
   end
 
   @tag :tmp_dir
-  test "export version 1 Mobius Binary Format to file", %{tmp_dir: tmp_dir} do
+  test "export JSON to a file", %{tmp_dir: tmp_dir} do
     {:ok, _} = start_supervised({Mobius, make_args(tmp_dir)})
-    expected_bin = MobiusBinaryFormat.to_iodata([]) |> IO.iodata_to_binary()
 
-    {:ok, file} = Exports.mbf(out_dir: tmp_dir)
+    {:ok, file} = Exports.json(out_dir: tmp_dir)
 
-    assert File.read!(file) == expected_bin
+    assert Path.dirname(file) == tmp_dir
+    assert Path.basename(file) =~ ~r/^\d{14}-metrics\.json$/
+    assert JSON.decode!(File.read!(file)) == %{"version" => 1, "metrics" => []}
+  end
+
+  @tag :tmp_dir
+  test "export JSON to a directory that does not exist", %{tmp_dir: tmp_dir} do
+    {:ok, _} = start_supervised({Mobius, make_args(tmp_dir)})
+
+    assert {:error, %Mobius.FileError{error: :enoent, operation: "write"}} =
+             Exports.json(out_dir: Path.join(tmp_dir, "missing"))
   end
 
   defp make_args(persistence_dir) do
@@ -46,9 +68,5 @@ defmodule Mobius.ExportsTest do
       metrics: [],
       persistence_dir: persistence_dir
     ]
-  end
-
-  defp execute_telemetry(event, measurements) do
-    :telemetry.execute(event, measurements, %{})
   end
 end

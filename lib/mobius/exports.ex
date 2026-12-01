@@ -7,15 +7,16 @@ defmodule Mobius.Exports do
   * CSV
   * Series
   * Line plot
-  * Mobius Binary Format (MBF)
+  * JSON
 
-  The Mobius Binary Format (MBF) is a format that contains the current state of
-  all metrics. This binary format is useful for transferring metric information in
-  a format that other services can parse and use. For more details see `mbf/1`.
+  The JSON export contains the stored history of all metrics. It is the format
+  to use for transferring metric information to other services, which can read
+  it with any JSON parser. For more details see `json/1`.
   """
 
   alias Mobius.Data.Metrics
-  alias Mobius.Exports.{CSV, MobiusBinaryFormat, UnsupportedMetricError}
+  alias Mobius.Exports.{CSV, UnsupportedMetricError}
+  alias Mobius.JSONExport
 
   @typedoc """
   Options to use when exporting time series metric data
@@ -218,43 +219,73 @@ defmodule Mobius.Exports do
     Mobius.plot(metric_name, Keyword.merge(opts, type: type, tags: tags))
   end
 
-  @type mbf_export_opt() :: {:out_dir, Path.t()} | export_opt()
+  @typedoc """
+  Options for exporting JSON
+
+  * `:mobius_instance` - the name of the Mobius instance you are using,
+    defaults to `:mobius`
+  * `:from` - the unix timestamp, in seconds, to start exporting from.
+    Defaults to the beginning of the stored history.
+  * `:to` - the unix timestamp, in seconds, to stop exporting at. Only used
+    together with `:from`.
+  * `:out_dir` - write the JSON to a file in this directory instead of
+    returning it
+  """
+  @type json_export_opt() ::
+          {:mobius_instance, Mobius.instance()}
+          | {:from, integer()}
+          | {:to, integer()}
+          | {:out_dir, Path.t()}
 
   @doc """
-  Export all metrics in the Mobius Binary Format (MBF)
+  Export the stored history of all metrics as a JSON document
 
   This is mostly useful when you want to share metric data with different
   networked services.
 
-  The binary format is `<<version, metric_data::binary>>`
+  The document is an object with a format `"version"`, currently `1`, and
+  the list of `"metrics"`. Each metric is one data point of one metric at one
+  scrape:
 
-  The first byte is the version number of the following metric data. Currently,
-  the version number is `1`.
+  ```json
+  {
+    "version": 1,
+    "metrics": [
+      {
+        "name": "vm.memory.total",
+        "type": "last_value",
+        "value": 41230336,
+        "tags": {},
+        "timestamp": 1764576000
+      }
+    ]
+  }
+  ```
 
-  The metric data binary is the type of `[Mobius.metric()]` encoded in Binary
-  ERlang Term format (BERT) and compressed (using Zlib compression).
+  Atoms are written as strings. Tag values that JSON cannot represent, such
+  as tuples or pids, are written as their `inspect/1` text.
 
-  Optionally, `to_mbf/1` can write the binary to a file using the `:out_dir`
+  Summary metrics are not included.
+
+  Optionally, `json/1` can write the document to a file using the `:out_dir`
   option.
 
   ```elixir
-  Mobius.Exports.to_mbf(out_dir: "/my/dir")
+  Mobius.Exports.json(out_dir: "/my/dir")
   ```
 
   The generated file is returned as `{:ok, filename}`. The format of the
-  file name is `YYYYMMDDHHMMSS-metrics.mbf`.
-
-  See `Mobius.Exports.parse_mbf/1` to parse a binary in MBF.
+  file name is `YYYYMMDDHHMMSS-metrics.json`.
   """
-  @spec mbf([mbf_export_opt()]) :: binary() | {:ok, Path.t()} | {:error, Mobius.FileError.t()}
-  def mbf(opts \\ []) do
+  @spec json([json_export_opt()]) :: binary() | {:ok, Path.t()} | {:error, Mobius.FileError.t()}
+  def json(opts \\ []) do
     mobius_instance = opts[:mobius_instance] || :mobius
 
     mobius_instance
-    |> Mobius.Scraper.all()
+    |> Mobius.Scraper.all(Keyword.take(opts, [:from, :to]))
     |> Enum.reject(fn {_ts, {_name, type, _value, _tags}} -> type == :summary end)
     |> Enum.map(&Mobius.Scraper.to_metric/1)
-    |> MobiusBinaryFormat.to_iodata()
+    |> JSONExport.metrics()
     |> maybe_write_file(opts)
   end
 
@@ -264,7 +295,7 @@ defmodule Mobius.Exports do
         IO.iodata_to_binary(iodata)
 
       out_dir ->
-        file_name = gen_mbf_file_name()
+        file_name = gen_json_file_name()
         out_file = Path.join(out_dir, file_name)
         write_file(out_file, iodata)
     end
@@ -276,12 +307,12 @@ defmodule Mobius.Exports do
         {:ok, file}
 
       {:error, reason} ->
-        {:error, Mobius.FileError.exception(reason: reason, file: file, operation: "write")}
+        {:error, Mobius.FileError.exception(error: reason, file: file, operation: "write")}
     end
   end
 
-  defp gen_mbf_file_name() do
-    "#{file_timestamp()}-metrics.mbf"
+  defp gen_json_file_name() do
+    "#{file_timestamp()}-metrics.json"
   end
 
   defp file_timestamp() do
@@ -291,13 +322,4 @@ defmodule Mobius.Exports do
 
   defp pad(i) when i < 10, do: <<?0, ?0 + i>>
   defp pad(i), do: to_string(i)
-
-  @doc """
-  Parse the mobius binary format into a list of metrics
-  """
-  @spec parse_mbf(binary()) ::
-          {:ok, [Mobius.metric()]} | {:error, Mobius.Exports.MBFParseError.t()}
-  def parse_mbf(binary) do
-    MobiusBinaryFormat.parse(binary)
-  end
 end

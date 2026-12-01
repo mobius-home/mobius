@@ -18,6 +18,34 @@ any time. The public API SHOULD NOT be considered stable.
   `Mobius.Charts.list_metrics/1` and `Mobius.metrics/1`, since their tag
   keys are only known per event. Previously such metrics were never
   recorded and every event logged an error.
+* `Mobius.Exports.json/1` exports the stored history of all metrics as a
+  JSON document, either as a string or to a file with `:out_dir`. It
+  replaces the Mobius Binary Format.
+* `Mobius.EventLog.to_json/1` exports the event log as a JSON document.
+
+### Fixed
+
+* Exporting to a file with `:out_dir` returns `{:error, %Mobius.FileError{}}`
+  when the file cannot be written. It previously raised a `KeyError`.
+
+### Changed
+
+* Mobius now requires Elixir 1.18 or later, for the built-in `JSON` module.
+
+### Removed
+
+Mobius no longer has any API that decodes Erlang terms handed to it by a
+caller. Decoding terms that came from another machine can create atoms and
+other terms the sender chose, so exports are now JSON, which the receiver
+reads with an ordinary parser.
+
+* `Mobius.Exports.mbf/1` and `Mobius.Exports.parse_mbf/1`, the Mobius Binary
+  Format. Use `Mobius.Exports.json/1`.
+* `Mobius.Exports.MBFParseError`
+* `Mobius.EventLog.to_binary/1`, `Mobius.EventLog.events_to_binary/2` and
+  `Mobius.EventLog.parse/1`. Use `Mobius.EventLog.to_json/1`. The binary
+  format is still what Mobius writes to its own event log file, so existing
+  persisted event logs keep loading.
 
 ## [v0.8.0] - 2026-11-17
 

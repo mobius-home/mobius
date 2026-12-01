@@ -52,27 +52,6 @@ defmodule Mobius.Exports.UnsupportedMetricError do
   end
 end
 
-defmodule Mobius.Exports.MBFParseError do
-  @moduledoc """
-  Use when there is an error parsing a Mobius Binary Format (MBF) binary
-  """
-
-  @type t() :: %__MODULE__{
-          message: binary(),
-          error: atom()
-        }
-
-  defexception [:message, :error]
-
-  @impl Exception
-  def exception(error) do
-    %__MODULE__{
-      error: error,
-      message: "Error parsing mobius binary format binary because #{inspect(error)}"
-    }
-  end
-end
-
 defmodule Mobius.FileError do
   @moduledoc """
   Used when there is an error conducting file operations
