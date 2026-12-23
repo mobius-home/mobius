@@ -13,7 +13,7 @@ Mobius can scrape irregularly, downsample aggressively, persist occasionally and
 ```elixir
 def deps do
   [
-    {:mobius, "~> 0.8.0"}
+    {:mobius, "~> 0.9.0"}
   ]
 end
 ```

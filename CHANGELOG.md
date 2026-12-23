@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > Major version zero (0.y.z) is for initial development. Anything MAY change at
 any time. The public API SHOULD NOT be considered stable.
 
-## Unreleased
+## [v0.9.0] - 2026-12-21
 
 ### Added
 
@@ -18,6 +18,11 @@ any time. The public API SHOULD NOT be considered stable.
   `Mobius.Charts.list_metrics/1` and `Mobius.metrics/1`, since their tag
   keys are only known per event. Previously such metrics were never
   recorded and every event logged an error.
+
+### Changed
+
+* CI no longer tests Elixir 1.15 and 1.16, which need the end-of-life
+  Erlang/OTP 26. `mix.exs` still allows Elixir 1.15.
 
 ## [v0.8.0] - 2026-11-17
 
@@ -384,6 +389,7 @@ basic maintenance like dependency updates and documentation improvements
 
 Initial release!
 
+[v0.9.0]: https://github.com/mattludwigs/mobius/compare/v0.8.0...v0.9.0
 [v0.8.0]: https://github.com/mattludwigs/mobius/compare/v0.7.0...v0.8.0
 [v0.7.0]: https://github.com/mattludwigs/mobius/compare/v0.6.1...v0.7.0
 [v0.6.1]: https://github.com/mattludwigs/mobius/compare/v0.6.0...v0.6.1
